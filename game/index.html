@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starfruit Derby — 5-a-side soccer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="shell">
+  <header id="scoreboard" aria-label="Scoreboard">
+    <div class="team home"><span class="crest comet"></span><span id="homeName">Azure Comets</span><strong id="homeScore">0</strong></div>
+    <div id="clockBox"><span id="clock">00:00</span><small id="halfLabel">1ST HALF</small></div>
+    <div class="team away"><strong id="awayScore">0</strong><span id="awayName">Crimson Foxes</span><span class="crest fox"></span></div>
+  </header>
+  <section id="stage">
+    <canvas id="game" width="1280" height="720"></canvas>
+    <div id="banner" hidden></div>
+    <div id="menu">
+      <p class="eyebrow">FLOODLIT 5-A-SIDE · ONE BALL · NO MERCY</p>
+      <h1>STARFRUIT<br><span>DERBY</span></h1>
+      <p class="tagline">Lead the Azure Comets past the Crimson Foxes.<br>Pass into space, charge your shot, and defend your box.</p>
+      <div class="choices">
+        <label>Difficulty
+          <select id="difficulty">
+            <option value="0.82">Rookie</option>
+            <option value="1" selected>Pro</option>
+            <option value="1.18">Legend</option>
+          </select>
+        </label>
+        <label>Match length
+          <select id="length">
+            <option value="60">1 minute</option>
+            <option value="120" selected>2 minutes</option>
+            <option value="180">3 minutes</option>
+          </select>
+        </label>
+      </div>
+      <button id="kickoff" type="button">▶ &nbsp;KICK OFF</button>
+      <p class="keys"><b>WASD / ←↑→↓</b> move &nbsp;·&nbsp; <b>Shift</b> sprint &nbsp;·&nbsp; <b>J / Space</b> pass<br>
+      <b>Hold K</b> charge shot, release to fire &nbsp;·&nbsp; <b>L</b> tackle / switch &nbsp;·&nbsp; <b>Mouse</b> aim &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>M</b> sound</p>
+    </div>
+    <div id="endCard" hidden>
+      <p class="eyebrow">FULL TIME</p>
+      <h2 id="endTitle">Comets win!</h2>
+      <p id="endScore">2 — 1</p>
+      <p id="endStats"></p>
+      <button id="again" type="button">↻ &nbsp;PLAY AGAIN</button>
+    </div>
+  </section>
+  <footer>
+    <span id="hint">WASD move · J pass · hold K to shoot · L tackle/switch · Shift sprint</span>
+    <span id="stats">Shots 0–0 · Possession 50%</span>
+    <button id="soundBtn" type="button">🔊 Sound on</button>
+  </footer>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

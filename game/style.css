@@ -1,0 +1,38 @@
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#071426;color:#eef6ff;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+body{background:radial-gradient(1000px 520px at 50% -10%,#1d4e79 0,#0a2138 48%,#050f1d 100%);display:flex;justify-content:center;padding:18px}
+#shell{width:min(1280px,100%)}
+#scoreboard{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;background:linear-gradient(180deg,#122f4d,#0b1f35);border:1px solid #2b587f;border-bottom:0;border-radius:18px 18px 0 0;padding:12px 22px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.team{display:flex;align-items:center;gap:14px;font-size:clamp(17px,2.4vw,27px);font-weight:800;letter-spacing:.02em}
+.team.away{justify-content:flex-end}
+.team strong{font-size:clamp(30px,4vw,46px);background:#f4c542;color:#17202b;min-width:58px;text-align:center;border-radius:10px;padding:0 10px;line-height:1.15}
+.crest{width:34px;height:34px;border-radius:50%;flex:0 0 auto;border:3px solid rgba(255,255,255,.85)}
+.crest.comet{background:conic-gradient(from 20deg,#22d3ee,#2563eb,#0ea5e9,#22d3ee)}
+.crest.fox{background:conic-gradient(from 20deg,#fb7185,#dc2626,#f97316,#fb7185)}
+#clockBox{text-align:center;background:#061627;border:1px solid #315d84;border-radius:12px;padding:4px 20px 6px}
+#clock{display:block;font-variant-numeric:tabular-nums;font-size:clamp(24px,3.4vw,38px);font-weight:900;color:#fde68a;line-height:1}
+#clockBox small{letter-spacing:.28em;color:#9fc3e5;font-weight:700}
+#stage{position:relative;border:1px solid #2b587f;background:#14532d;overflow:hidden}
+canvas{display:block;width:100%;height:auto}
+#banner{position:absolute;left:50%;top:16%;transform:translate(-50%,-50%) rotate(-2deg);background:#f4c542;color:#17202b;font-size:clamp(34px,6vw,76px);font-weight:1000;letter-spacing:.04em;padding:8px 34px;border-radius:16px;box-shadow:0 18px 44px rgba(0,0,0,.4);pointer-events:none;white-space:nowrap}
+#menu,#endCard{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:linear-gradient(90deg,rgba(4,18,34,.88) 0%,rgba(4,18,34,.62) 46%,rgba(4,18,34,.08) 78%);padding:28px}
+#endCard{background:radial-gradient(620px 420px at 50% 45%,rgba(6,24,43,.88),rgba(6,24,43,.55))}
+#menu[hidden],#endCard[hidden],#banner[hidden]{display:none}
+.eyebrow{letter-spacing:.34em;font-weight:800;color:#f4c542;margin:0 0 10px;font-size:13px}
+h1{margin:0;font-size:clamp(58px,9vw,118px);line-height:.88;font-weight:1000;letter-spacing:.01em;text-shadow:0 8px 0 rgba(0,0,0,.22)}
+h1 span{color:#38bdf8}
+h2{margin:0;font-size:clamp(44px,7vw,84px);line-height:1}
+.tagline{font-size:clamp(16px,2vw,21px);line-height:1.5;color:#dbeafe}
+.choices{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin:8px 0 18px}
+.choices label{display:grid;gap:6px;text-align:left;font-size:12px;letter-spacing:.18em;font-weight:800;color:#bfdbfe}
+select{font:inherit;font-weight:700;color:#0f2438;background:#e0f2fe;border:0;border-radius:10px;padding:10px 14px}
+button{font:inherit;cursor:pointer}
+#kickoff,#again{background:linear-gradient(180deg,#fde047,#f59e0b);color:#231603;border:0;border-radius:999px;padding:16px 42px;font-size:22px;font-weight:1000;letter-spacing:.06em;box-shadow:0 12px 28px rgba(245,158,11,.35);transition:transform .12s,filter .12s}
+#kickoff:hover,#again:hover{transform:translateY(-2px) scale(1.02);filter:brightness(1.06)}
+.keys{color:#cbd5e1;line-height:1.75;font-size:14px}
+.keys b{color:#fff;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);border-radius:6px;padding:1px 6px}
+#endScore{font-size:64px;font-weight:1000;color:#f4c542;margin:12px 0 4px}
+#endStats{color:#dbeafe;font-size:18px}
+footer{display:flex;justify-content:space-between;gap:16px;align-items:center;background:#0b1f35;border:1px solid #2b587f;border-top:0;border-radius:0 0 18px 18px;padding:10px 18px;color:#b9d4ec;font-size:14px}
+#soundBtn{background:#173a5c;color:#e0f2fe;border:1px solid #315d84;border-radius:999px;padding:7px 14px;font-weight:700}
+@media(max-width:760px){body{padding:8px}#scoreboard{padding:10px}.team{gap:8px}.crest{display:none}footer{flex-wrap:wrap}}
