@@ -1,32 +1,19 @@
 // Starfruit Derby — an original floodlit 5-a-side soccer game.
 // Azure Comets (you) vs Crimson Foxes (AI). Canvas 2D, no assets, no network.
+// Match simulation, AI, input and drawing live here; shared constants are in
+// config.js and every synthesised sound is in sound.js.
+import { W, H, PITCH, GOAL_H, TEAMS, FORMATION, AD_BOARDS, clamp, dist, lerp } from './config.js';
+import { createSound } from './sound.js';
+
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const W = 1280, H = 720;
-const PITCH = { x: 96, y: 84, w: 1088, h: 552 };
-const GOAL_H = 150;
 const $ = (id) => document.getElementById(id);
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const lerp = (a, b, t) => a + (b - a) * t;
+const sfx = createSound();
 
 // Deterministic seed for screenshot scenes; live play reseeds from the clock.
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed') || 7);
 function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-
-const TEAMS = [
-  { name: 'Azure Comets', short: 'COM', kit: '#1d7fe0', trim: '#7dd3fc', shorts: '#0b2a4a', skin: ['#f2c79b', '#c68642', '#8d5524', '#ffdbac', '#e0ac69'] },
-  { name: 'Crimson Foxes', short: 'FOX', kit: '#d92b3a', trim: '#fdba74', shorts: '#3b0a12', skin: ['#ffdbac', '#8d5524', '#f2c79b', '#c68642', '#e0ac69'] },
-];
-// Formation in own-half coordinates: x = depth from own goal (0..1), y = lane (0..1).
-const FORMATION = [
-  { role: 'GK', x: 0.045, y: 0.50, num: 1 },
-  { role: 'DF', x: 0.24, y: 0.28, num: 4 },
-  { role: 'DF', x: 0.24, y: 0.72, num: 5 },
-  { role: 'MF', x: 0.44, y: 0.50, num: 8 },
-  { role: 'FW', x: 0.62, y: 0.50, num: 9 },
-];
 
 let state = 'menu'; // menu | playing | goal | paused | ended
 let players = [];
@@ -36,7 +23,7 @@ let clockSec = 0, matchSec = 120, half = 1, attackDir = [1, -1]; // team0 attack
 let selected = null, charge = 0, charging = false, stamina = 1;
 let bannerTimer = 0, goalTimer = 0, confetti = [], difficulty = 1;
 let mouse = { x: W * 0.75, y: H / 2, down: false };
-let soundOn = true, audio = null;
+let commentary = '';
 const keys = new Set();
 
 function homePos(team, slot) {
@@ -99,30 +86,6 @@ function syncHud() {
   $('stats').textContent = `Shots ${shots[0]}–${shots[1]} · Possession ${pct}%`;
 }
 
-// ---------- sound (synthesised, no files) ----------
-function beep(freq, dur, type = 'sine', gain = 0.08, slide = 0) {
-  if (!soundOn) return;
-  try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    const t = audio.currentTime;
-    const osc = audio.createOscillator(), g = audio.createGain();
-    osc.type = type; osc.frequency.setValueAtTime(freq, t);
-    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g).connect(audio.destination);
-    osc.start(t); osc.stop(t + dur);
-  } catch { /* audio is optional */ }
-}
-const sfx = {
-  kick: () => beep(150, 0.09, 'triangle', 0.12, -80),
-  pass: () => beep(220, 0.07, 'triangle', 0.07, -60),
-  tackle: () => beep(95, 0.13, 'square', 0.05, -30),
-  whistle: (n = 1) => { for (let i = 0; i < n; i++) setTimeout(() => beep(2350, 0.22, 'square', 0.035), i * 280); },
-  goal: () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.32, 'triangle', 0.11), i * 110)); },
-  post: () => beep(880, 0.28, 'sine', 0.1, -120),
-};
-
 // ---------- input ----------
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -156,8 +119,14 @@ function togglePause() {
   showBanner(state === 'paused' ? '⏸ PAUSED' : '▶ PLAY', 0.9);
 }
 function toggleSound() {
-  soundOn = !soundOn;
-  $('soundBtn').textContent = soundOn ? '🔊 Sound on' : '🔇 Sound off';
+  $('soundBtn').textContent = sfx.toggle() ? '🔊 Sound on' : '🔇 Sound off';
+}
+
+// Live commentary line in the footer: the last big moment, with its minute.
+function commentate(text) {
+  const minute = Math.min(90, Math.floor((clockSec / matchSec) * 90));
+  commentary = `${minute}' ${text}`;
+  $('hint').textContent = `🎙 ${commentary}`;
 }
 $('soundBtn').addEventListener('click', toggleSound);
 
@@ -170,6 +139,7 @@ function startMatch() {
   $('endCard').hidden = true;
   state = 'playing';
   showBanner('⚽ KICK OFF!', 1.2);
+  commentate('We are under way at the Starfruit Bowl!');
   sfx.whistle(1);
 }
 $('kickoff').addEventListener('click', startMatch);
@@ -245,6 +215,7 @@ function doTackleOrSwitch() {
         ball.lastTouch = 0;
         carrier.cooldown = 0.7;
         showBanner('💪 WON IT BACK!', 0.8);
+        commentate('Comets win it back in midfield!');
       } else {
         // Poke it loose.
         kickBall(tackler, ball.x + (rnd() - 0.5) * 220, ball.y + (rnd() - 0.5) * 220, 300);
@@ -368,6 +339,7 @@ function foxTackle(p) {
     charging = false; charge = 0;
     sfx.tackle();
     showBanner('🦊 FOXES STEAL IT!', 0.8);
+    commentate('Foxes steal it — Comets must regroup!');
   }
 }
 
@@ -386,6 +358,7 @@ function step(dt) {
   if (half === 1 && clockSec >= matchSec / 2) {
     half = 2; attackDir = [-1, 1];
     showBanner('⏱ HALF TIME — SIDES SWITCHED', 2);
+    commentate(`Half time: Comets ${score[0]}–${score[1]} Foxes. Sides switched.`);
     sfx.whistle(2);
     kickoff(1);
   }
@@ -399,6 +372,7 @@ function step(dt) {
   for (const p of players) {
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.kickAnim = Math.max(0, p.kickAnim - dt);
+    p.dive = Math.max(0, (p.dive || 0) - dt);
     let tx, ty, speedMul = 1;
     if (p === selected) {
       const mv = moveVector();
@@ -467,6 +441,8 @@ function stepBall(dt) {
           ball.vy = (rnd() - 0.5) * 520;
           ball.lastTouch = p.team; p.dive = 0.5; sfx.post();
           showBanner('🧤 SAVED!', 0.9);
+          sfx.save();
+          commentate(`What a save by the ${TEAMS[p.team].short} keeper!`);
         } else {
           ball.owner = p; ball.lastTouch = p.team; ball.vx = 0; ball.vy = 0;
           if (p.team === 0 && p.slot.role !== 'GK') selected = p;
@@ -489,6 +465,7 @@ function stepBall(dt) {
     if (Math.hypot(ball.x - gx, ball.y - gy) < 13 && Math.hypot(ball.vx, ball.vy) > 180) {
       ball.vx *= -0.62; ball.vy += (ball.y < gy ? -1 : 1) * 130; sfx.post();
       showBanner('🥅 OFF THE POST!', 0.9);
+      commentate('Off the post! So close.');
     }
   }
   // Out of bounds: throw-in / corner / goal kick, kept brisk.
@@ -508,6 +485,7 @@ function stepBall(dt) {
     ball.owner = gk; ball.vx = 0; ball.vy = 0; gk.cooldown = 0.7;
     ball.x = gk.x + attackDir[defendingTeam] * 26; ball.y = gk.y;
     showBanner('GOAL KICK', 0.9);
+    commentate(`Goal kick — ${TEAMS[defendingTeam].short} keeper to restart.`);
   }
 }
 
@@ -519,6 +497,7 @@ function restart(team, x, y, label) {
   ball.owner = taker; ball.lastTouch = team; taker.cooldown = 0.45;
   if (team === 0) selected = taker;
   showBanner(label, 0.9);
+  commentate(`${label.replace(/[^A-Z -]/g, '').trim()} to the ${TEAMS[team].name}.`);
   sfx.whistle(1);
 }
 
@@ -529,6 +508,7 @@ function onGoal(team) {
   goalTimer = 2.6;
   ball.owner = null; ball.vx *= 0.25; ball.vy *= 0.25;
   showBanner(team === 0 ? '⚽ GOAL! COMETS!' : '🦊 GOAL — FOXES', 2.4);
+  commentate(team === 0 ? 'GOAL! The Comets strike — the away end erupts!' : 'Goal for the Foxes. Comets to respond.');
   sfx.goal(); sfx.whistle(1);
   for (let i = 0; i < 130; i++) {
     confetti.push({
@@ -572,15 +552,15 @@ function roundRect(x, y, w, h, r) {
 function drawPitch() {
   // Stands + crowd
   ctx.fillStyle = '#0a1c30'; ctx.fillRect(0, 0, W, H);
+  const crowdBounce = state === 'goal' ? Math.abs(Math.sin(performance.now() / 130)) * 7 : 0;
   for (let i = 0; i < 900; i++) {
     const x = (i * 137.5) % W;
-    const y = i % 2 ? 8 + ((i * 53) % 58) : H - 66 + ((i * 41) % 58);
+    const y = (i % 2 ? 8 + ((i * 53) % 58) : H - 66 + ((i * 41) % 58)) - crowdBounce * ((i % 3) / 2);
     ctx.fillStyle = `hsl(${(i * 47) % 360} 65% ${42 + (i % 5) * 7}%)`;
     ctx.fillRect(x, y, 5, 5);
   }
   // Ad boards
-  const boards = ['STARFRUIT SODA', 'COMET AIR', 'FOX & FERN', 'DERBY DAY', 'ORCHARD BANK'];
-  boards.forEach((text, i) => {
+  AD_BOARDS.forEach((text, i) => {
     const x = 70 + i * 232;
     ctx.fillStyle = i % 2 ? '#f4c542' : '#e0f2fe';
     roundRect(x, 52, 214, 26, 6); ctx.fill();
@@ -656,6 +636,12 @@ function drawGoal(gx, dir) {
 
 function drawPlayer(p) {
   const team = TEAMS[p.team];
+  if (p.dive > 0) { // keeper at full stretch toward the parried ball
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(clamp((ball.y - p.y) / 160, -0.9, 0.9) * (p.dive / 0.5));
+    ctx.translate(-p.x, -p.y);
+  }
   const speed = Math.hypot(p.vx, p.vy);
   const bob = Math.sin(p.runPhase * 2) * clamp(speed / 60, 0, 3.4);
   // Shadow
@@ -716,6 +702,7 @@ function drawPlayer(p) {
     ctx.fillStyle = '#e0f2fe'; ctx.textAlign = 'center';
     ctx.fillText(label, p.x, p.y + 41);
   }
+  if (p.dive > 0) ctx.restore();
 }
 
 function drawBall() {
@@ -759,6 +746,17 @@ function drawHudExtras() {
     ctx.fillStyle = '#1e3a5f'; roundRect(W / 2 - 132, H - 36, 264, 12, 6); ctx.fill();
     ctx.fillStyle = charge > 0.86 ? '#ef4444' : '#f59e0b';
     roundRect(W / 2 - 132, H - 36, 264 * charge, 12, 6); ctx.fill();
+  }
+  // Shot trajectory: dotted arc from ball to aim point, rising with charge.
+  if (charging && ball.owner === selected) {
+    const steps = 22;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = lerp(ball.x, mouse.x, t);
+      const y = lerp(ball.y, mouse.y, t) - Math.sin(t * Math.PI) * (18 + charge * 46);
+      ctx.fillStyle = `rgba(253,224,71,${0.25 + t * 0.65})`;
+      ctx.beginPath(); ctx.arc(x, y, 2.4 + t * 2.6, 0, 6.29); ctx.fill();
+    }
   }
   // Aim marker
   if (state === 'playing' && ball.owner === selected) {
@@ -804,6 +802,7 @@ function setupShot(name) {
       [1130, 360], [960, 238], [985, 500], [790, 300], [720, 470]];
     players.forEach((p, i) => { if (spots[i]) { p.x = spots[i][0]; p.y = spots[i][1]; } });
     charging = true; charge = 0.62;
+    commentate("No.9 drives at the Foxes' box — lining one up!");
     mouse = { x: 1175, y: 318, down: false };
   } else if (name === 'goal') {
     state = 'goal'; goalTimer = 99;
@@ -816,6 +815,7 @@ function setupShot(name) {
         life: 99, hue: [45, 199, 350, 140][i % 4], size: 5 + rnd() * 6, rot: rnd() * 6.28 });
     }
     showBanner('⚽ GOAL! COMETS!', 99);
+    commentate('GOAL! The Comets strike — the away end erupts!');
   } else if (name === 'end') {
     state = 'ended';
     clockSec = matchSec; score = [3, 2]; shots = [9, 7]; possession = [63, 57];
