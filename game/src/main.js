@@ -22,6 +22,7 @@ let score = [0, 0], shots = [0, 0], possession = [0, 0];
 let clockSec = 0, matchSec = 120, half = 1, attackDir = [1, -1]; // team0 attacks right first
 let selected = null, charge = 0, charging = false, stamina = 1;
 let bannerTimer = 0, goalTimer = 0, confetti = [], difficulty = 1;
+let momentum = 0; // -1 Foxes on top .. +1 Comets on top, shown as a live meter
 let mouse = { x: W * 0.75, y: H / 2, down: false };
 let commentary = '';
 const keys = new Set();
@@ -44,6 +45,7 @@ function makePlayers() {
         team, slot, i, x: p.x, y: p.y, vx: 0, vy: 0, face: attackDir[team],
         speed: slot.role === 'GK' ? 235 : 252 + (i % 3) * 14,
         cooldown: 0, kickAnim: 0, runPhase: rnd() * 6.28, dive: 0,
+        runTarget: null, runTimer: 0, // one-two / through-ball run into space
       });
     });
   }
@@ -62,7 +64,7 @@ function kickoff(concededTeam) {
 
 function resetMatch() {
   score = [0, 0]; shots = [0, 0]; possession = [0, 0];
-  clockSec = 0; half = 1; attackDir = [1, -1]; stamina = 1; confetti = [];
+  clockSec = 0; half = 1; attackDir = [1, -1]; stamina = 1; confetti = []; momentum = 0;
   kickoff(0);
   syncHud();
 }
@@ -93,7 +95,10 @@ addEventListener('keydown', (e) => {
   if (k === 'p' && (state === 'playing' || state === 'paused')) togglePause();
   if (k === 'm') toggleSound();
   if (state !== 'playing') return;
-  if ((k === 'j' || k === ' ') && !keys.has(k)) doPass();
+  if ((k === 'j' || k === ' ') && !keys.has(k)) {
+    if (e.shiftKey && k === 'j') doThroughBall(); else doPass();
+  }
+  if (k === 'u' && !keys.has(k)) doThroughBall();
   if (k === 'k' && !keys.has(k) && ball.owner === selected) { charging = true; charge = 0; }
   if (k === 'l' && !keys.has(k)) doTackleOrSwitch();
   keys.add(k);
@@ -178,7 +183,40 @@ function doPass(targetPoint = null) {
   const lead = 0.32;
   const tx = target.x + target.vx * lead, ty = target.y + target.vy * lead;
   kickBall(p, tx, ty, clamp(dist(p, target) * 2.4, 330, 620));
+  startOneTwoRun(p); // passer spins into space for the return ball
   selected = target;
+  sfx.pass();
+}
+
+// One-two: after passing, sprint beyond your marker so the return is on.
+function startOneTwoRun(p) {
+  const dir = attackDir[p.team];
+  p.runTarget = {
+    x: clamp(p.x + dir * 210, PITCH.x + 40, PITCH.x + PITCH.w - 40),
+    y: clamp(p.y + (p.y < H / 2 ? 90 : -90), PITCH.y + 50, PITCH.y + PITCH.h - 50),
+  };
+  p.runTimer = 1.7;
+}
+
+// Through ball (U / Shift+J): slide it into space for the furthest runner.
+function doThroughBall() {
+  const p = selected;
+  if (!p || ball.owner !== p) return;
+  const dir = attackDir[0];
+  const mates = players.filter((q) => q.team === 0 && q !== p && q.slot.role !== 'GK');
+  const runner = mates.reduce((best, q) =>
+    ((q.x - p.x) * dir > (best.x - p.x) * dir ? q : best), mates[0]);
+  const space = {
+    x: clamp(runner.x + dir * 190, PITCH.x + 50, PITCH.x + PITCH.w - 50),
+    y: clamp(runner.y + (runner.y < H / 2 ? 70 : -70), PITCH.y + 56, PITCH.y + PITCH.h - 56),
+  };
+  runner.runTarget = space;
+  runner.runTimer = 2.0;
+  kickBall(p, space.x, space.y, clamp(dist(p, space) * 2.7, 430, 760));
+  startOneTwoRun(p);
+  selected = runner;
+  momentum = clamp(momentum + 0.18, -1, 1);
+  commentate(`Through ball! No.${runner.slot.num} is in behind!`);
   sfx.pass();
 }
 
@@ -196,6 +234,7 @@ function doShoot(power01) {
   const wobble = power01 > 0.86 ? (rnd() - 0.5) * 90 : (rnd() - 0.5) * 22;
   kickBall(p, tx, ty + wobble, power, power01);
   shots[0]++;
+  momentum = clamp(momentum + 0.22, -1, 1);
   sfx.kick();
   syncHud();
 }
@@ -241,6 +280,8 @@ function moveVector() {
 // ---------- AI ----------
 function aiTarget(p, dt) {
   const dir = attackDir[p.team];
+  // One-two / through-ball run: attack the space, ignore formation.
+  if (p.runTimer > 0 && p.runTarget && ball.owner !== p) return p.runTarget;
   const home = homePos(p.team, p.slot);
   const ballShiftX = (ball.x - W / 2) * 0.34;
   const ballShiftY = (ball.y - (PITCH.y + PITCH.h / 2)) * 0.16;
@@ -364,6 +405,8 @@ function step(dt) {
   }
   if (clockSec >= matchSec) return endMatch();
   if (ball.owner) possession[ball.owner.team] += dt;
+  momentum *= Math.pow(0.55, dt); // pressure fades unless you keep attacking
+  if (ball.owner) momentum = clamp(momentum + (ball.owner.team === 0 ? 0.05 : -0.05) * dt, -1, 1);
   if (charging) charge = clamp(charge + dt * 1.15, 0, 1);
 
   const sprinting = (keys.has('shift')) && stamina > 0.02;
@@ -373,6 +416,7 @@ function step(dt) {
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.kickAnim = Math.max(0, p.kickAnim - dt);
     p.dive = Math.max(0, (p.dive || 0) - dt);
+    p.runTimer = Math.max(0, (p.runTimer || 0) - dt);
     let tx, ty, speedMul = 1;
     if (p === selected) {
       const mv = moveVector();
@@ -383,6 +427,7 @@ function step(dt) {
       const t = aiTarget(p, dt);
       tx = t.x; ty = t.y;
       speedMul = p.team === 1 ? difficulty : 0.97;
+      if (p.runTimer > 0) speedMul *= 1.38; // bursting into space
       if (ball.owner === p) speedMul *= 0.92;
     }
     const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy);
@@ -440,6 +485,7 @@ function stepBall(dt) {
           ball.vx = attackDir[p.team] * (260 + rnd() * 200);
           ball.vy = (rnd() - 0.5) * 520;
           ball.lastTouch = p.team; p.dive = 0.5; sfx.post();
+          momentum = clamp(momentum + (p.team === 0 ? 0.3 : -0.3), -1, 1);
           showBanner('🧤 SAVED!', 0.9);
           sfx.save();
           commentate(`What a save by the ${TEAMS[p.team].short} keeper!`);
@@ -503,6 +549,7 @@ function restart(team, x, y, label) {
 
 function onGoal(team) {
   score[team]++;
+  momentum = team === 0 ? 1 : -1;
   lastConceded = 1 - team;
   state = 'goal';
   goalTimer = 2.6;
@@ -550,8 +597,23 @@ function roundRect(x, y, w, h, r) {
 }
 
 function drawPitch() {
-  // Stands + crowd
+  // Tiered stands: stepped bands, stair aisles, then the crowd on top.
   ctx.fillStyle = '#0a1c30'; ctx.fillRect(0, 0, W, H);
+  for (let tier = 0; tier < 3; tier++) {
+    ctx.fillStyle = ['#102a44', '#0d243c', '#0a1e33'][tier];
+    ctx.fillRect(0, tier * 24, W, 24);
+    ctx.fillRect(0, H - 72 + tier * 24, W, 24);
+  }
+  ctx.fillStyle = 'rgba(148,197,255,0.20)';
+  for (let x = 120; x < W; x += 240) { ctx.fillRect(x, 0, 14, 72); ctx.fillRect(x, H - 72, 14, 72); }
+  // Floodlight pylons washing the corners.
+  for (const [fx, fy] of [[26, 26], [W - 26, 26], [26, H - 26], [W - 26, H - 26]]) {
+    const beam = ctx.createRadialGradient(fx, fy, 4, fx, fy, 300);
+    beam.addColorStop(0, 'rgba(255,244,190,0.34)'); beam.addColorStop(1, 'rgba(255,244,190,0)');
+    ctx.fillStyle = beam; ctx.beginPath(); ctx.arc(fx, fy, 300, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    for (let i = 0; i < 4; i++) ctx.fillRect(fx - 12 + i * 7, fy - 4, 5, 8);
+  }
   const crowdBounce = state === 'goal' ? Math.abs(Math.sin(performance.now() / 130)) * 7 : 0;
   for (let i = 0; i < 900; i++) {
     const x = (i * 137.5) % W;
@@ -644,6 +706,16 @@ function drawPlayer(p) {
   }
   const speed = Math.hypot(p.vx, p.vy);
   const bob = Math.sin(p.runPhase * 2) * clamp(speed / 60, 0, 3.4);
+  if (speed > 250) { // speed lines when a runner is at full tilt
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    const ux = p.vx / speed, uy = p.vy / speed;
+    for (const off of [-13, 0, 13]) {
+      ctx.beginPath();
+      ctx.moveTo(p.x - ux * 24 - uy * off, p.y - 8 - uy * 24 + ux * off);
+      ctx.lineTo(p.x - ux * (44 + speed / 14) - uy * off, p.y - 8 - uy * (44 + speed / 14) + ux * off);
+      ctx.stroke();
+    }
+  }
   // Shadow
   ctx.fillStyle = 'rgba(0,0,0,0.30)';
   ctx.beginPath(); ctx.ellipse(p.x, p.y + 24, 19, 6, 0, 0, 6.29); ctx.fill();
@@ -729,7 +801,70 @@ function drawBall() {
   ctx.beginPath(); ctx.arc(ball.x, by, 3.2, 0, 6.29); ctx.fill();
 }
 
+// Is the passing lane to a teammate clear of Foxes? Drives the lane colour.
+function laneIsOpen(from, to) {
+  return players.every((q) => {
+    if (q.team !== 1 || q.slot.role === 'GK') return true;
+    const t = clamp(((q.x - from.x) * (to.x - from.x) + (q.y - from.y) * (to.y - from.y)) /
+      ((to.x - from.x) ** 2 + (to.y - from.y) ** 2 || 1), 0, 1);
+    return Math.hypot(q.x - lerp(from.x, to.x, t), q.y - lerp(from.y, to.y, t)) > 44;
+  });
+}
+
+// Dotted passing lanes to every teammate: green is on, red is screened.
+function drawPassingLanes() {
+  if (state !== 'playing' || !selected || ball.owner !== selected || charging) return;
+  for (const mate of players) {
+    if (mate.team !== 0 || mate === selected || mate.slot.role === 'GK') continue;
+    const open = laneIsOpen(selected, mate);
+    ctx.strokeStyle = open ? 'rgba(74,222,128,0.55)' : 'rgba(248,113,113,0.30)';
+    ctx.lineWidth = open ? 3 : 2;
+    ctx.setLineDash([3, 11]);
+    ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(mate.x, mate.y + 10); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = open ? 'rgba(74,222,128,0.9)' : 'rgba(248,113,113,0.55)';
+    ctx.beginPath(); ctx.arc(mate.x, mate.y + 10, 5, 0, 6.29); ctx.fill();
+  }
+}
+
+// Dashed arrows where one-two / through-ball runners are heading.
+function drawRunArrows() {
+  for (const p of players) {
+    if (!p.runTimer || p.runTimer <= 0 || !p.runTarget || ball.owner === p) continue;
+    ctx.strokeStyle = 'rgba(125,211,252,0.75)'; ctx.lineWidth = 3;
+    ctx.setLineDash([8, 7]);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y + 16); ctx.lineTo(p.runTarget.x, p.runTarget.y + 16); ctx.stroke();
+    ctx.setLineDash([]);
+    const a = Math.atan2(p.runTarget.y - p.y, p.runTarget.x - p.x);
+    ctx.fillStyle = 'rgba(125,211,252,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(p.runTarget.x + Math.cos(a) * 12, p.runTarget.y + 16 + Math.sin(a) * 12);
+    ctx.lineTo(p.runTarget.x + Math.cos(a + 2.5) * 11, p.runTarget.y + 16 + Math.sin(a + 2.5) * 11);
+    ctx.lineTo(p.runTarget.x + Math.cos(a - 2.5) * 11, p.runTarget.y + 16 + Math.sin(a - 2.5) * 11);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+// Live momentum meter: who is on top right now, Comets right, Foxes left.
+function drawMomentumMeter() {
+  const x = W - 342, y = H - 52, w = 230;
+  ctx.fillStyle = 'rgba(6,22,39,0.72)';
+  roundRect(x, y, w, 36, 10); ctx.fill();
+  ctx.font = '800 11px system-ui'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#fda4af'; ctx.fillText('FOX', x + 10, y + 15);
+  ctx.fillStyle = '#bfdbfe'; ctx.textAlign = 'right'; ctx.fillText('COM', x + w - 10, y + 15);
+  ctx.fillStyle = '#fde68a'; ctx.textAlign = 'center'; ctx.fillText('MOMENTUM', x + w / 2, y + 15);
+  ctx.fillStyle = '#1e3a5f'; roundRect(x + 12, y + 21, w - 24, 9, 5); ctx.fill();
+  const mid = x + w / 2, fill = (w / 2 - 12) * Math.abs(momentum);
+  ctx.fillStyle = momentum >= 0 ? '#38bdf8' : '#fb7185';
+  roundRect(momentum >= 0 ? mid : mid - fill, y + 21, Math.max(fill, 3), 9, 5); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(mid - 1, y + 19, 2, 13);
+}
+
 function drawHudExtras() {
+  drawPassingLanes();
+  drawRunArrows();
+  drawMomentumMeter();
   // Stamina + shot charge, bottom-left over the pitch.
   ctx.fillStyle = 'rgba(6,22,39,0.72)';
   roundRect(112, H - 52, 230, 36, 10); ctx.fill();
@@ -802,6 +937,11 @@ function setupShot(name) {
       [1130, 360], [960, 238], [985, 500], [790, 300], [720, 470]];
     players.forEach((p, i) => { if (spots[i]) { p.x = spots[i][0]; p.y = spots[i][1]; } });
     charging = true; charge = 0.62;
+    momentum = 0.68;
+    // No.8 makes the one-two run beyond the ball, arrow and all.
+    const mf = players.find((p) => p.team === 0 && p.slot.role === 'MF');
+    mf.x = 672; mf.y = 528; mf.vx = 330; mf.vy = 60;
+    mf.runTarget = { x: 945, y: 562 }; mf.runTimer = 1.6;
     commentate("No.9 drives at the Foxes' box — lining one up!");
     mouse = { x: 1175, y: 318, down: false };
   } else if (name === 'goal') {

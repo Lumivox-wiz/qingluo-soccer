@@ -15,9 +15,12 @@ node serve.ts
 ```
 
 Controls: WASD / arrow keys move, Shift sprints, J or Space passes
-(click a teammate's area to pass there), hold K to charge a shot and
-release to fire (mouse aims), L tackles or switches player, P pauses,
-M toggles sound.
+(click a teammate's area to pass there; dotted lanes show who is open,
+and the passer spins into a one-two run), U or Shift+J threads a
+through ball into space for the furthest runner, hold K to charge a
+shot and release to fire (mouse aims, dotted arc shows the flight),
+L tackles or switches player, P pauses, M toggles sound. A live
+momentum meter and commentary line track who is on top.
 
 ## Hand in
 
